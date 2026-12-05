@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Remoteness Heatmap Explorer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  :root {
+    --accent: #4575b4;
+    --accent-dark: #313695;
+    --accent-light: #74add1;
+    --bg: rgba(255,255,255,0.96);
+    --text: #1a1a2e;
+    --text-muted: #666;
+    --text-faint: #999;
+    --border: #e0e0e0;
+    --radius: 10px;
+    --shadow: 0 4px 20px rgba(0,0,0,0.13);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; overflow: hidden; }
+
+  /* ========== MAP ========== */
+  #map { position: absolute; inset: 0; z-index: 1; }
+
+  /* ========== MOBILE MENU TOGGLE ========== */
+  #panel-toggle {
+    display: none; position: absolute; top: 10px; left: 10px; z-index: 1001;
+    width: 40px; height: 40px; border-radius: 8px; background: var(--bg);
+    border: none; box-shadow: var(--shadow); cursor: pointer; font-size: 20px;
+    line-height: 40px; text-align: center;
+  }
+
+  /* ========== CONTROL PANEL ========== */
+  #panel {
+    position: absolute; top: 10px; left: 10px; z-index: 1000;
+    background: var(--bg); border-radius: 12px; padding: 18px 20px;
+    width: 310px; box-shadow: var(--shadow);
+    max-height: calc(100vh - 20px); overflow-y: auto;
+    transition: transform 0.3s ease;
+  }
+  #panel::-webkit-scrollbar { width: 5px; }
+  #panel::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+
+  #panel h1 { font-size: 17px; color: var(--text); margin-bottom: 2px; }
+  .subtitle { font-size: 11px; color: var(--text-muted); margin-bottom: 14px; }
+
+  .cg { margin-bottom: 12px; }
+  .cg label { display: block; font-size: 12.5px; font-weight: 600; color: #333; margin-bottom: 5px; }
+  .divider { border: none; border-top: 1px solid var(--border); margin: 13px 0; }
+
+  /* -- Sliders -- */
+  input[type="range"] {
+    width: 100%; height: 6px; -webkit-appearance: none; appearance: none;
+    background: #ddd; border-radius: 3px; outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  }
+  .slider-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-faint); margin-top: 3px; }
+  #settlement-label { font-size: 11.5px; color: var(--accent); font-weight: 600; text-align: center; margin-top: 4px; }
+
+  /* -- Button groups -- */
+  .btn-group { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+  .btn-group button {
+    flex: 1; padding: 6px 0; border: none; background: #fff; cursor: pointer;
+    font-size: 11.5px; font-weight: 600; color: var(--text-muted); transition: 0.15s;
+    border-right: 1px solid var(--border);
+  }
+  .btn-group button:last-child { border-right: none; }
+  .btn-group button.active { background: var(--accent); color: #fff; }
+  .btn-group button:hover:not(.active) { background: #f0f4fa; }
+
+  /* -- Inline value -- */
+  .val-inline { font-size: 11px; color: var(--accent); font-weight: 600; float: right; }
+
+  /* -- Search box -- */
+  .search-row { display: flex; gap: 6px; }
+  .search-row input {
+    flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12px; outline: none; transition: border 0.2s;
+  }
+  .search-row input:focus { border-color: var(--accent); }
+  .search-row button {
+    padding: 7px 12px; border: none; border-radius: 6px; background: var(--accent);
+    color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s;
+  }
+  .search-row button:hover { background: var(--accent-dark); }
+
+  /* -- Region select -- */
+  #region-select {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 12.5px; font-weight: 600; color: var(--text); background: #fff;
+    outline: none; cursor: pointer; transition: border 0.2s;
+  }
+  #region-select:focus { border-color: var(--accent); }
+
+  /* -- Ko-fi support link -- */
+  .kofi-link {
+    display: block; text-align: center; text-decoration: none;
+    padding: 8px 10px; border-radius: 7px; background: #ff5e5b; color: #fff;
+    font-size: 12px; font-weight: 600; transition: 0.15s;
+  }
+  .kofi-link:hover { background: #e04946; }
+  .kofi-note { font-size: 10.5px; color: var(--text-faint); text-align: center; margin-top: 4px; }
+
+  /* -- Utility buttons -- */
+  .btn-secondary {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px;
+    background: #fff; color: var(--text); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  .btn-secondary:hover:not(:disabled) { background: #f0f4fa; border-color: var(--accent); color: var(--accent-dark); }
+  .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* -- Progress bar -- */
+  #prog { display: none; margin-top: 10px; }
+  #prog-bg { width: 100%; height: 7px; background: #e8e8e8; border-radius: 4px; overflow: hidden; }
+  #prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--accent-light)); border-radius: 4px; transition: width 0.15s; }
+  #prog-txt { font-size: 11px; color: var(--text-muted); margin-top: 4px; text-align: center; }
+
+  /* -- Cache status / local loader -- */
+  #status-box {
+    font-size: 11px; color: var(--text-muted); background: #f5f7fa;
+    border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; line-height: 1.45;
+  }
+  #status-box.warn {
+    background: #fff3cd; border-color: #ffc107; color: #856404;
+  }
+  #local-loader { display: none; margin-top: 8px; }
+  #folder-input { display: none; }
+
+  /* ========== LEGEND ========== */
+  #legend {
+    display: none; position: absolute; bottom: 30px; right: 10px; z-index: 1000;
+    background: var(--bg); border-radius: var(--radius); padding: 12px 16px;
+    box-shadow: var(--shadow); min-width: 220px;
+  }
+  #legend h3 { font-size: 13px; margin-bottom: 6px; color: #333; }
+  #leg-grad { width: 100%; height: 14px; border-radius: 3px; display: block; }
+  #leg-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+  #leg-filter { font-size: 10px; color: var(--text-faint); margin-top: 7px; padding-top: 6px; border-top: 1px solid #eee; }
+
+  /* ========== CLICK INFO ========== */
+  #click-info {
+    display: none; position: absolute; top: 10px; right: 56px; z-index: 1000;
+    background: var(--bg); border-radius: var(--radius); padding: 12px 16px;
+    box-shadow: var(--shadow); max-width: 260px; min-width: 190px;
+  }
+  #click-info h4 { font-size: 13px; color: #333; margin-bottom: 5px; }
+  #click-info p { font-size: 12px; color: #555; margin: 2px 0; }
+  .close-x { position: absolute; top: 6px; right: 10px; cursor: pointer; color: #aaa; font-size: 16px; line-height: 1; }
+  .close-x:hover { color: #666; }
+
+  /* ========== RESPONSIVE ========== */
+  @media (max-width: 700px) {
+    #panel { width: calc(100vw - 20px); max-width: 310px; transform: translateX(-120%); }
+    #panel.open { transform: translateX(0); }
+    #panel-toggle { display: block; }
+    #click-info { right: 10px; top: 58px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<button id="panel-toggle" aria-label="Toggle menu">☰</button>
+
+<div id="panel">
+  <h1>🌍 Remoteness Explorer</h1>
+  <div class="subtitle">How far are you?</div>
+
+  <!-- Region -->
+  <div class="cg">
+    <label for="region-select">Region</label>
+    <select id="region-select" aria-label="Region"></select>
+  </div>
+
+  <!-- Search -->
+  <div class="cg">
+    <div class="search-row">
+      <input type="text" id="search-box" placeholder="Search location…" aria-label="Search location" />
+      <button id="search-btn">Go</button>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <!-- Settlement filter -->
+  <div class="cg">
+    <label>Settlement Filter</label>
+    <input type="range" id="sl-level" min="1" max="5" value="3" step="1" aria-label="Settlement type filter">
+    <div class="slider-labels"><span>Farms</span><span>Cities</span></div>
+    <div id="settlement-label">Villages &amp; above</div>
+  </div>
+
+  <!-- Smoothing -->
+  <div class="cg">
+    <label>Gradient Smoothing <span class="val-inline" id="smooth-val">3</span></label>
+    <input type="range" id="sl-smooth" min="0" max="5" value="3" step="1" aria-label="Gradient smoothing">
+    <div class="slider-labels"><span>Crisp pixels</span><span>Silky smooth</span></div>
+  </div>
+
+  <!-- Opacity -->
+  <div class="cg">
+    <label>Heatmap Opacity <span class="val-inline" id="op-val">70%</span></label>
+    <input type="range" id="sl-opacity" min="10" max="100" value="70" step="5" aria-label="Heatmap opacity">
+  </div>
+
+  <hr class="divider">
+
+  <!-- Units -->
+  <div class="cg">
+    <label>Distance Units</label>
+    <div class="btn-group" id="unit-group">
+      <button data-unit="km" class="active">Kilometres</button>
+      <button data-unit="mi">Miles</button>
+    </div>
+  </div>
+
+  <div class="cg">
+    <button id="btn-fit" class="btn-secondary" disabled>🎯 Jump to Cached Region</button>
+  </div>
+
+  <hr class="divider">
+
+  <div id="status-box">Loading tile manifest…</div>
+
+  <div id="local-loader">
+    <input type="file" id="folder-input" webkitdirectory directory multiple />
+    <button id="btn-pick-folder" class="btn-secondary">📂 Load local <code>tiles/</code> folder</button>
+  </div>
+
+  <div id="prog">
+    <div id="prog-bg"><div id="prog-fill"></div></div>
+    <div id="prog-txt">Loading tiles…</div>
+  </div>
+
+  <hr class="divider">
+
+  <a class="kofi-link" href="https://ko-fi.com/solartrails" target="_blank" rel="noopener noreferrer">☕ Support this project on Ko-fi</a>
+  <div class="kofi-note">Free to use. Donations help motivating me to further develop the software.</div>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <h3>Remoteness</h3>
+  <canvas id="leg-grad" width="224" height="14"></canvas>
+  <div id="leg-labels">
+    <span id="leg-0">0</span>
+    <span id="leg-1">2</span>
+    <span id="leg-2">10</span>
+    <span id="leg-3">45</span>
+    <span id="leg-4">140+ km</span>
+  </div>
+  <div id="leg-filter"></div>
+</div>
+
+<!-- Click Info -->
+<div id="click-info">
+  <span class="close-x" id="click-close">✕</span>
+  <h4>📍 Point Info</h4>
+  <p id="ci-dist"></p>
+  <p id="ci-tier"></p>
+  <p id="ci-coords"></p>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════
+//  CONTINUOUS 256-STEP COLOR GRADIENT (blue near -> red remote)
+// ═══════════════════════════════════════════════════════════════
+const GRAD = [
+  {p:0.00,r:49, g:54, b:149},
+  {p:0.15,r:69, g:117,b:180},
+  {p:0.30,r:116,g:173,b:209},
+  {p:0.45,r:171,g:217,b:233},
+  {p:0.55,r:254,g:224,b:144},
+  {p:0.70,r:253,g:174,b:97 },
+  {p:0.85,r:244,g:109,b:67 },
+  {p:1.00,r:165,g:0,  b:38 }
+];
+
+const LUT_RGBA = new Array(256);
+const LUT_U32  = new Uint32Array(256);
+
+(function initPalette() {
+  const testBuf = new ArrayBuffer(4);
+  new Uint32Array(testBuf)[0] = 0x0a0b0c0d;
+  const littleEndian = new Uint8Array(testBuf)[0] === 0x0d;
+
+  for (let idx = 0; idx < 256; idx++) {
+    const t = idx / 255;
+    let rgb = { r: 165, g: 0, b: 38 };
+    for (let i = 0; i < GRAD.length - 1; i++) {
+      if (t <= GRAD[i + 1].p) {
+        const f = (t - GRAD[i].p) / (GRAD[i + 1].p - GRAD[i].p);
+        rgb = {
+          r: Math.round(GRAD[i].r + f * (GRAD[i + 1].r - GRAD[i].r)),
+          g: Math.round(GRAD[i].g + f * (GRAD[i + 1].g - GRAD[i].g)),
+          b: Math.round(GRAD[i].b + f * (GRAD[i + 1].b - GRAD[i].b))
+        };
+        break;
+      }
+    }
+    const a = 210;
+    LUT_RGBA[idx] = [rgb.r, rgb.g, rgb.b, a];
+    LUT_U32[idx] = littleEndian
+      ? ((a << 24) | (rgb.b << 16) | (rgb.g << 8) | rgb.r) >>> 0
+      : ((rgb.r << 24) | (rgb.g << 16) | (rgb.b << 8) | a) >>> 0;
+  }
+})();
+
+const DEFAULT_THRESHOLDS = [0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 45, 65, 95, 140];
+const LEVEL_LABELS = [
+  'All settlements (incl. farms)',
+  'Hamlets & above',
+  'Villages & above',
+  'Towns & above',
+  'Cities only (100 k+)'
+];
+
+// ═══════════════════════════════════════════════════════════════
+//  APPLICATION STATE
+// ═══════════════════════════════════════════════════════════════
+let unit = 'km';
+let level = 3;         // 1..5 (tier index = level - 1)
+let smoothLevel = 3;   // 0..5
+let opacity = 0.7;
+
+// One entry per tile set. Folder layout: tiles/<id>/manifest.json and tiles/<id>/<zoom>/<x>/<y>.bin
+// When a new region's tiles are uploaded, set ready: true.
+const REGIONS = [
+  { id: 'europe', label: 'Europe',        path: 'tiles/europe/', ready: true  },
+  { id: 'us',     label: 'United States', path: 'tiles/us/',     ready: false },
+  { id: 'asia',   label: 'Asia',          path: 'tiles/asia/',   ready: false }
+];
+let region = REGIONS.find(r => r.ready) || REGIONS[0];
+let regionGen = 0;     // bumped on every region switch; invalidates in-flight loads of the old region
+
+let manifest = null;
+let baseZ = 8;
+let TS = 256;
+let noDataBucket = 15; // 15 = transparent in v2; -1 if v1
+let maxBucket = 14;    // 14 for v2, 15 for v1
+let thresholdsKm = DEFAULT_THRESHOLDS;
+let tierLabels = LEVEL_LABELS;
+
+const availableTiles = new Set();        // "x/y" strings
+const tileCache = new Map();             // "x/y" -> { tx, ty, tiers: [Uint8Array x5], canvasLevel, canvasSmooth, canvas }
+const inflightTiles = new Map();         // "x/y" -> Promise<entry>
+let localFileMap = null;
+
+let activeFetches = 0;
+let batchTotal = 0;
+let batchDone = 0;
+let lastQueryLatLng = null;
+let seamRedrawTimer = null;
+
+// ═══════════════════════════════════════════════════════════════
+//  MAP SET-UP
+// ═══════════════════════════════════════════════════════════════
+const map = L.map('map', { center: [48, 10], zoom: 5, zoomControl: false });
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+  attribution: 'Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS, EPA, NPS | Data &copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
+  maxZoom: 18
+}).addTo(map);
+
+map.createPane('heatPane');
+map.getPane('heatPane').style.zIndex = 350;
+
+// ═══════════════════════════════════════════════════════════════
+//  PROGRESS BAR & STATUS
+// ═══════════════════════════════════════════════════════════════
+const $prog = document.getElementById('prog');
+const $fill = document.getElementById('prog-fill');
+const $ptxt = document.getElementById('prog-txt');
+const $status = document.getElementById('status-box');
+
+function startTileProgress() {
+  if (activeFetches === 0) {
+    batchTotal = 0;
+    batchDone = 0;
+  }
+  activeFetches++;
+  batchTotal++;
+  updateProgressUI();
+}
+
+function finishTileProgress() {
+  activeFetches = Math.max(0, activeFetches - 1);
+  batchDone++;
+  updateProgressUI();
+}
+
+function updateProgressUI() {
+  if (activeFetches > 0) {
+    const pct = batchTotal > 0 ? Math.min(99, Math.round((batchDone / batchTotal) * 100)) : 0;
+    $prog.style.display = 'block';
+    $fill.style.width = pct + '%';
+    $ptxt.textContent = `Loading tiles… (${batchDone}/${batchTotal})`;
+  } else if (batchTotal > 0) {
+    $prog.style.display = 'block';
+    $fill.style.width = '100%';
+    $ptxt.textContent = `Loaded ${batchTotal} tile${batchTotal === 1 ? '' : 's'} ✓`;
+    setTimeout(() => {
+      if (activeFetches === 0) {
+        $prog.style.display = 'none';
+        $fill.style.width = '0%';
+      }
+    }, 800);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ZLIB TILE DECODING & NEIGHBOR-AWARE SMOOTHING
+// ═══════════════════════════════════════════════════════════════
+async function decompressZlib(arrayBuffer) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser does not support DecompressionStream.');
+  }
+  const ds = new DecompressionStream('deflate');
+  const stream = new Blob([arrayBuffer]).stream().pipeThrough(ds);
+  return new Response(stream).arrayBuffer();
+}
+
+function unpackTiers(rawBuffer) {
+  const bytes = new Uint8Array(rawBuffer);
+  const cells = TS * TS;
+  const planeBytes = cells >> 1;
+  const tiers = new Array(5);
+
+  for (let t = 0; t < 5; t++) {
+    const arr = new Uint8Array(cells);
+    const offset = t * planeBytes;
+    for (let k = 0; k < planeBytes; k++) {
+      const b = bytes[offset + k];
+      const idx = k << 1;
+      arr[idx] = (b >> 4) & 0x0F;
+      arr[idx + 1] = b & 0x0F;
+    }
+    tiers[t] = arr;
+  }
+  return tiers;
+}
+
+function boxBlurMasked(srcVal, srcWgt, dstVal, dstWgt, w, h, radius) {
+  const tmpVal = new Float32Array(w * h);
+  const tmpWgt = new Float32Array(w * h);
+
+  // Horizontal pass
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let sumV = 0, sumW = 0;
+    for (let x = 0; x <= radius && x < w; x++) {
+      sumV += srcVal[row + x];
+      sumW += srcWgt[row + x];
+    }
+    for (let x = 0; x < w; x++) {
+      if (x > 0) {
+        const addX = x + radius;
+        if (addX < w) { sumV += srcVal[row + addX]; sumW += srcWgt[row + addX]; }
+        const remX = x - radius - 1;
+        if (remX >= 0) { sumV -= srcVal[row + remX]; sumW -= srcWgt[row + remX]; }
+      }
+      tmpVal[row + x] = sumW > 0 ? sumV / sumW : 0;
+      tmpWgt[row + x] = sumW > 0 ? 1 : 0;
+    }
+  }
+
+  // Vertical pass
+  for (let x = 0; x < w; x++) {
+    let sumV = 0, sumW = 0;
+    for (let y = 0; y <= radius && y < h; y++) {
+      const idx = y * w + x;
+      sumV += tmpVal[idx];
+      sumW += tmpWgt[idx];
+    }
+    for (let y = 0; y < h; y++) {
+      if (y > 0) {
+        const addY = y + radius;
+        if (addY < h) { sumV += tmpVal[addY * w + x]; sumW += tmpWgt[addY * w + x]; }
+        const remY = y - radius - 1;
+        if (remY >= 0) { sumV -= tmpVal[remY * w + x]; sumW -= tmpWgt[remY * w + x]; }
+      }
+      const idx = y * w + x;
+      dstVal[idx] = sumW > 0 ? sumV / sumW : 0;
+      dstWgt[idx] = sumW > 0 ? 1 : 0;
+    }
+  }
+}
+
+function renderTileOffscreen(entry, tierIdx) {
+  if (entry.canvasLevel === tierIdx && entry.canvasSmooth === smoothLevel && entry.canvas) {
+    return entry.canvas;
+  }
+  if (!entry.canvas) {
+    entry.canvas = document.createElement('canvas');
+    entry.canvas.width = TS;
+    entry.canvas.height = TS;
+  }
+  const ctx = entry.canvas.getContext('2d');
+  const img = ctx.createImageData(TS, TS);
+  const u32 = new Uint32Array(img.data.buffer);
+  const data = entry.tiers[tierIdx];
+
+  if (smoothLevel === 0) {
+    for (let i = 0; i < data.length; i++) {
+      const b = data[i];
+      if (b === noDataBucket) {
+        u32[i] = 0;
+      } else {
+        const lutIdx = Math.min(255, Math.round((b / maxBucket) * 255));
+        u32[i] = LUT_U32[lutIdx];
+      }
+    }
+  } else {
+    // Pull border halo from cached 8 neighbors for zero tile-edge seams
+    const radius = smoothLevel * 2;
+    const pad = radius * 2;
+    const bw = TS + pad * 2;
+    const bh = TS + pad * 2;
+    const nGrid = 1 << baseZ;
+
+    const valA = new Float32Array(bw * bh);
+    const wgtA = new Float32Array(bw * bh);
+    const valB = new Float32Array(bw * bh);
+    const wgtB = new Float32Array(bw * bh);
+
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = entry.ty + dy;
+      if (ny < 0 || ny >= nGrid) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = ((entry.tx + dx) % nGrid + nGrid) % nGrid;
+        const nb = (dx === 0 && dy === 0) ? entry : tileCache.get(nx + '/' + ny);
+        if (!nb) continue;
+        const nbData = nb.tiers[tierIdx];
+
+        const srcX0 = dx === -1 ? TS - pad : 0;
+        const srcX1 = dx === 1 ? pad : TS;
+        const srcY0 = dy === -1 ? TS - pad : 0;
+        const srcY1 = dy === 1 ? pad : TS;
+        const dstXOff = pad + dx * TS;
+        const dstYOff = pad + dy * TS;
+
+        for (let sy = srcY0; sy < srcY1; sy++) {
+          const dstRow = (sy + dstYOff) * bw;
+          const srcRow = sy * TS;
+          for (let sx = srcX0; sx < srcX1; sx++) {
+            const v = nbData[srcRow + sx];
+            if (v !== noDataBucket) {
+              const di = dstRow + sx + dstXOff;
+              valA[di] = v;
+              wgtA[di] = 1;
+            }
+          }
+        }
+      }
+    }
+
+    // Two-pass box blur approximates Gaussian smoothing without contour rings
+    boxBlurMasked(valA, wgtA, valB, wgtB, bw, bh, radius);
+    boxBlurMasked(valB, wgtB, valA, wgtA, bw, bh, radius);
+
+    for (let y = 0; y < TS; y++) {
+      const srcRow = (y + pad) * bw + pad;
+      const dstRow = y * TS;
+      for (let x = 0; x < TS; x++) {
+        const raw = data[dstRow + x];
+        if (raw === noDataBucket) {
+          u32[dstRow + x] = 0;
+        } else {
+          const v = valA[srcRow + x];
+          const lutIdx = Math.max(0, Math.min(255, Math.round((v / maxBucket) * 255)));
+          u32[dstRow + x] = LUT_U32[lutIdx];
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  entry.canvasLevel = tierIdx;
+  entry.canvasSmooth = smoothLevel;
+  return entry.canvas;
+}
+
+function scheduleSeamRefresh() {
+  if (smoothLevel === 0) return;
+  clearTimeout(seamRedrawTimer);
+  seamRedrawTimer = setTimeout(() => {
+    for (const entry of tileCache.values()) {
+      entry.canvasSmooth = -1; // invalidate so neighbor strips update seamlessly
+    }
+    heatLayer.redraw();
+  }, 150);
+}
+
+async function getDecodedTile(tx, ty) {
+  const key = tx + '/' + ty;
+  if (tileCache.has(key)) return tileCache.get(key);
+  if (inflightTiles.has(key)) return inflightTiles.get(key);
+
+  const gen = regionGen;
+  const base = region.path;
+  const files = localFileMap;
+
+  const p = (async () => {
+    startTileProgress();
+    try {
+      let ab;
+      const rel = `${baseZ}/${tx}/${ty}.bin`;
+      if (files) {
+        const file = files.get(rel);
+        if (!file) throw new Error('Missing local tile ' + rel);
+        ab = await file.arrayBuffer();
+      } else {
+        const resp = await fetch(base + rel);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${rel}`);
+        ab = await resp.arrayBuffer();
+      }
+      const raw = await decompressZlib(ab);
+      const entry = { tx, ty, tiers: unpackTiers(raw), canvasLevel: -1, canvasSmooth: -1, canvas: null };
+      if (gen === regionGen) {            // never cache a tile from a region that is no longer active
+        tileCache.set(key, entry);
+        if (activeFetches === 1) scheduleSeamRefresh();
+      }
+      return entry;
+    } finally {
+      if (gen === regionGen) inflightTiles.delete(key);
+      finishTileProgress();
+    }
+  })();
+
+  inflightTiles.set(key, p);
+  return p;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CUSTOM LEAFLET GRID LAYER
+// ═══════════════════════════════════════════════════════════════
+const RemotenessGridLayer = L.GridLayer.extend({
+  createTile: function (coords, done) {
+    const tile = document.createElement('canvas');
+    tile.width = TS;
+    tile.height = TS;
+
+    if (!manifest) {
+      setTimeout(() => done(null, tile), 0);
+      return tile;
+    }
+
+    const z = coords.z;
+    const n = 1 << z;
+    const wx = ((coords.x % n) + n) % n;
+    const wy = coords.y;
+    if (wy < 0 || wy >= n) {
+      setTimeout(() => done(null, tile), 0);
+      return tile;
+    }
+
+    const tierIdx = level - 1;
+
+    if (z >= baseZ) {
+      const scale = 1 << (z - baseZ);
+      const bx = Math.floor(wx / scale);
+      const by = Math.floor(wy / scale);
+      const key = bx + '/' + by;
+      if (!availableTiles.has(key)) {
+        setTimeout(() => done(null, tile), 0);
+        return tile;
+      }
+
+      const subSize = TS / scale;
+      const sx = (wx % scale) * subSize;
+      const sy = (wy % scale) * subSize;
+
+      getDecodedTile(bx, by).then(entry => {
+        const src = renderTileOffscreen(entry, tierIdx);
+        const ctx = tile.getContext('2d');
+        ctx.imageSmoothingEnabled = (smoothLevel > 0);
+        ctx.drawImage(src, sx, sy, subSize, subSize, 0, 0, TS, TS);
+        done(null, tile);
+      }).catch(err => {
+        console.warn(err);
+        done(null, tile);
+      });
+    } else {
+      const span = 1 << (baseZ - z);
+      const x0 = wx * span;
+      const y0 = wy * span;
+      const jobs = [];
+
+      for (let dx = 0; dx < span; dx++) {
+        for (let dy = 0; dy < span; dy++) {
+          const cx = x0 + dx;
+          const cy = y0 + dy;
+          if (availableTiles.has(cx + '/' + cy)) {
+            jobs.push({ cx, cy, dx, dy });
+          }
+        }
+      }
+
+      if (jobs.length === 0) {
+        setTimeout(() => done(null, tile), 0);
+        return tile;
+      }
+
+      const cellW = TS / span;
+      Promise.all(jobs.map(j => getDecodedTile(j.cx, j.cy).then(entry => ({ j, entry }))))
+        .then(results => {
+          const ctx = tile.getContext('2d');
+          ctx.imageSmoothingEnabled = true;
+          for (const { j, entry } of results) {
+            const src = renderTileOffscreen(entry, tierIdx);
+            ctx.drawImage(src, 0, 0, TS, TS, j.dx * cellW, j.dy * cellW, cellW, cellW);
+          }
+          done(null, tile);
+        })
+        .catch(err => {
+          console.warn(err);
+          done(null, tile);
+        });
+    }
+
+    return tile;
+  }
+});
+
+const heatLayer = new RemotenessGridLayer({
+  pane: 'heatPane',
+  opacity: opacity,
+  tileSize: TS,
+  minZoom: 2,
+  maxZoom: 18
+}).addTo(map);
+
+// ═══════════════════════════════════════════════════════════════
+//  LEGEND & UNIT FORMATTING
+// ═══════════════════════════════════════════════════════════════
+const kmToMi = km => km * 0.621371;
+
+function fmtVal(km) {
+  const v = unit === 'mi' ? kmToMi(km) : km;
+  return v < 10 ? (Number.isInteger(v) ? String(v) : v.toFixed(1)) : String(Math.round(v));
+}
+
+function fmtBucketRange(bucket) {
+  if (bucket === noDataBucket) return 'No data (outside region)';
+  const u = unit === 'mi' ? ' mi' : ' km';
+  if (bucket <= 0) return `< ${fmtVal(thresholdsKm[0])}${u}`;
+  if (bucket >= thresholdsKm.length) return `≥ ${fmtVal(thresholdsKm[thresholdsKm.length - 1])}${u}`;
+  return `${fmtVal(thresholdsKm[bucket - 1])} – ${fmtVal(thresholdsKm[bucket])}${u}`;
+}
+
+function updateLegend() {
+  const cv = document.getElementById('leg-grad');
+  const ctx = cv.getContext('2d');
+
+  if (smoothLevel === 0) {
+    const steps = maxBucket + 1;
+    const stepW = cv.width / steps;
+    for (let b = 0; b < steps; b++) {
+      const lutIdx = Math.min(255, Math.round((b / maxBucket) * 255));
+      const [r, g, bl] = LUT_RGBA[lutIdx];
+      ctx.fillStyle = `rgb(${r},${g},${bl})`;
+      ctx.fillRect(Math.floor(b * stepW), 0, Math.ceil(stepW), cv.height);
+    }
+  } else {
+    for (let x = 0; x < cv.width; x++) {
+      const lutIdx = Math.round((x / (cv.width - 1)) * 255);
+      const [r, g, bl] = LUT_RGBA[lutIdx];
+      ctx.fillStyle = `rgb(${r},${g},${bl})`;
+      ctx.fillRect(x, 0, 1, cv.height);
+    }
+  }
+
+  const u = unit === 'mi' ? ' mi' : ' km';
+  const lastIdx = thresholdsKm.length - 1;
+  document.getElementById('leg-0').textContent = '0';
+  document.getElementById('leg-1').textContent = fmtVal(thresholdsKm[Math.min(2, lastIdx)]);
+  document.getElementById('leg-2').textContent = fmtVal(thresholdsKm[Math.min(6, lastIdx)]);
+  document.getElementById('leg-3').textContent = fmtVal(thresholdsKm[Math.min(10, lastIdx)]);
+  document.getElementById('leg-4').textContent = fmtVal(thresholdsKm[lastIdx]) + '+' + u;
+  document.getElementById('leg-filter').textContent = 'Filter: ' + (tierLabels[level - 1] || LEVEL_LABELS[level - 1]);
+  document.getElementById('legend').style.display = 'block';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MANIFEST LOADING (HTTP fetch OR local folder fallback)
+// ═══════════════════════════════════════════════════════════════
+function applyManifest(m, sourceLabel) {
+  manifest = m;
+  baseZ = m.zoom || 8;
+  TS = m.tileSize || 256;
+  noDataBucket = (typeof m.noDataBucket === 'number') ? m.noDataBucket : -1;
+
+  if (Array.isArray(m.thresholdsKm) && m.thresholdsKm.length >= 10) {
+    thresholdsKm = m.thresholdsKm;
+  }
+  maxBucket = thresholdsKm.length; // e.g., 14 thresholds -> buckets 0..14
+
+  if (Array.isArray(m.tiers) && m.tiers.length === 5) {
+    tierLabels = m.tiers;
+  }
+
+  availableTiles.clear();
+  tileCache.clear();
+  inflightTiles.clear();
+
+  for (const [sx, ys] of Object.entries(m.tiles || {})) {
+    for (const ty of ys) {
+      availableTiles.add(sx + '/' + ty);
+    }
+  }
+
+  $status.classList.remove('warn');
+  $status.innerHTML = `✅ <b>${availableTiles.size.toLocaleString()}</b> tiles ready (zoom ${baseZ}, ${sourceLabel})`;
+  document.getElementById('local-loader').style.display = 'none';
+  document.getElementById('btn-fit').disabled = false;
+
+  updateLegend();
+  if (Array.isArray(m.bounds) && m.bounds.length === 4) {
+    const [s, w, n, e] = m.bounds;
+    map.fitBounds([[s, w], [n, e]], { padding: [20, 20], maxZoom: 9 });
+  }
+  heatLayer.redraw();
+}
+
+async function initManifest() {
+  const gen = regionGen;
+  const r = region;
+  try {
+    const resp = await fetch(r.path + 'manifest.json');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    if (gen !== regionGen) return;        // user already switched to another region
+    localFileMap = null;
+    applyManifest(data, 'hosted cache');
+  } catch (err) {
+    if (gen !== regionGen) return;
+    $status.classList.add('warn');
+    if (window.location.protocol === 'file:') {
+      $status.innerHTML =
+        `⚠️ Opened via <code>file://</code> (browser blocks tile fetch).<br>` +
+        `Pick your <b>tiles/</b> folder below, or run <code>python -m http.server</code>.`;
+    } else {
+      $status.innerHTML =
+        `⚠️ No <code>${r.path}manifest.json</code> found yet.<br>` +
+        `Run <code>cache_creator.py</code> first, or load a local <b>tiles/</b> folder below.`;
+    }
+    document.getElementById('local-loader').style.display = 'block';
+  }
+}
+
+function switchRegion(id) {
+  const r = REGIONS.find(x => x.id === id && x.ready);
+  if (!r) return;
+  region = r;
+  regionGen++;
+  manifest = null;
+  localFileMap = null;
+  availableTiles.clear();
+  tileCache.clear();
+  inflightTiles.clear();
+  lastQueryLatLng = null;
+
+  $region.value = r.id;
+  document.getElementById('click-info').style.display = 'none';
+  document.getElementById('btn-fit').disabled = true;
+  document.getElementById('local-loader').style.display = 'none';
+  $status.classList.remove('warn');
+  $status.textContent = `Loading ${r.label} tile manifest…`;
+  history.replaceState(null, '', '#' + r.id);
+
+  heatLayer.redraw();                     // blank until the new manifest arrives
+  initManifest();
+}
+
+// Region drop-down
+const $region = document.getElementById('region-select');
+for (const r of REGIONS) {
+  const o = document.createElement('option');
+  o.value = r.id;
+  o.textContent = r.ready ? r.label : r.label + ' (coming soon)';
+  o.disabled = !r.ready;
+  $region.appendChild(o);
+}
+$region.value = region.id;
+$region.addEventListener('change', () => switchRegion($region.value));
+window.addEventListener('hashchange', () => {
+  const id = location.hash.replace('#', '');
+  if (id && id !== region.id) switchRegion(id);
+});
+
+document.getElementById('btn-pick-folder').addEventListener('click', () => {
+  document.getElementById('folder-input').click();
+});
+
+document.getElementById('folder-input').addEventListener('change', async function () {
+  const files = Array.from(this.files || []);
+  if (!files.length) return;
+
+  const entries = files.map(f => ({ f, rel: f.webkitRelativePath.replace(/\\/g, '/') }));
+  const manifests = entries
+    .filter(e => e.rel.split('/').pop() === 'manifest.json')
+    .sort((a, b) => a.rel.split('/').length - b.rel.split('/').length);
+
+  if (!manifests.length) {
+    alert('Could not find manifest.json in the selected folder.');
+    return;
+  }
+
+  // Prefer the manifest sitting in a folder named after the active region; else the shallowest one
+  const chosen = manifests.find(e => {
+    const p = e.rel.split('/');
+    return p[p.length - 2] === region.id;
+  }) || manifests[0];
+  const baseDir = chosen.rel.slice(0, chosen.rel.length - 'manifest.json'.length);
+
+  const mapFiles = new Map();
+  for (const e of entries) {
+    if (e.rel.startsWith(baseDir) && e.rel.endsWith('.bin')) {
+      mapFiles.set(e.rel.slice(baseDir.length), e.f);   // key: "<zoom>/<x>/<y>.bin"
+    }
+  }
+
+  try {
+    const m = JSON.parse(await chosen.f.text());
+    localFileMap = mapFiles;
+    applyManifest(m, 'local folder');
+  } catch (err) {
+    alert('Failed to read manifest.json: ' + err.message);
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  CLICK-TO-QUERY
+// ═══════════════════════════════════════════════════════════════
+function latLonToTilePixel(lat, lon, z) {
+  const n = 1 << z;
+  const latC = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const xFloat = ((lon + 180) / 360) * n;
+  const latRad = latC * Math.PI / 180;
+  const yFloat = (1 - Math.asinh(Math.tan(latRad)) / Math.PI) / 2 * n;
+
+  const tx = ((Math.floor(xFloat) % n) + n) % n;
+  const ty = Math.max(0, Math.min(n - 1, Math.floor(yFloat)));
+  const px = Math.min(TS - 1, Math.max(0, Math.floor((xFloat - Math.floor(xFloat)) * TS)));
+  const py = Math.min(TS - 1, Math.max(0, Math.floor((yFloat - Math.floor(yFloat)) * TS)));
+  return { tx, ty, px, py };
+}
+
+async function queryPoint(latlng) {
+  if (!manifest) return;
+  const { lat, lng } = latlng;
+  const { tx, ty, px, py } = latLonToTilePixel(lat, lng, baseZ);
+  const key = tx + '/' + ty;
+  if (!availableTiles.has(key)) return;
+
+  try {
+    const entry = await getDecodedTile(tx, ty);
+    const bucket = entry.tiers[level - 1][py * TS + px];
+    lastQueryLatLng = latlng;
+    document.getElementById('ci-dist').textContent = 'Remoteness: ' + fmtBucketRange(bucket);
+    document.getElementById('ci-tier').textContent = 'Filter: ' + (tierLabels[level - 1] || LEVEL_LABELS[level - 1]);
+    document.getElementById('ci-coords').textContent = `${lat.toFixed(4)}°, ${lng.toFixed(4)}°`;
+    document.getElementById('click-info').style.display = 'block';
+  } catch (err) {
+    console.warn(err);
+  }
+}
+
+map.on('click', function (e) {
+  queryPoint(e.latlng);
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  LOCATION SEARCH (Nominatim)
+// ═══════════════════════════════════════════════════════════════
+async function searchLoc() {
+  const q = document.getElementById('search-box').value.trim();
+  if (!q) return;
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+    const d = await r.json();
+    if (d.length) {
+      map.setView([parseFloat(d[0].lat), parseFloat(d[0].lon)], 9);
+    } else {
+      alert('Location not found.');
+    }
+  } catch (err) {
+    alert('Search error: ' + err.message);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UI EVENT WIRING
+// ═══════════════════════════════════════════════════════════════
+document.getElementById('panel-toggle').addEventListener('click', () =>
+  document.getElementById('panel').classList.toggle('open'));
+
+document.getElementById('search-btn').addEventListener('click', searchLoc);
+document.getElementById('search-box').addEventListener('keydown', e => {
+  if (e.key === 'Enter') searchLoc();
+});
+
+document.getElementById('sl-level').addEventListener('input', function () {
+  level = parseInt(this.value, 10);
+  document.getElementById('settlement-label').textContent = tierLabels[level - 1] || LEVEL_LABELS[level - 1];
+  if (manifest) {
+    updateLegend();
+    heatLayer.redraw();
+    if (lastQueryLatLng) queryPoint(lastQueryLatLng);
+  }
+});
+
+document.getElementById('sl-smooth').addEventListener('input', function () {
+  smoothLevel = parseInt(this.value, 10);
+  document.getElementById('smooth-val').textContent = smoothLevel === 0 ? 'Off' : String(smoothLevel);
+  if (manifest) {
+    updateLegend();
+    heatLayer.redraw();
+  }
+});
+
+document.getElementById('sl-opacity').addEventListener('input', function () {
+  opacity = this.value / 100;
+  document.getElementById('op-val').textContent = this.value + '%';
+  heatLayer.setOpacity(opacity);
+});
+
+document.getElementById('unit-group').addEventListener('click', function (e) {
+  const b = e.target.closest('button');
+  if (!b || !b.dataset.unit) return;
+  unit = b.dataset.unit;
+  this.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  if (manifest) {
+    updateLegend();
+    if (lastQueryLatLng) queryPoint(lastQueryLatLng);
+  }
+});
+
+document.getElementById('btn-fit').addEventListener('click', () => {
+  if (manifest && Array.isArray(manifest.bounds) && manifest.bounds.length === 4) {
+    const [s, w, n, e] = manifest.bounds;
+    map.fitBounds([[s, w], [n, e]], { padding: [20, 20], maxZoom: 9 });
+  }
+});
+
+document.getElementById('click-close').addEventListener('click', () => {
+  lastQueryLatLng = null;
+  document.getElementById('click-info').style.display = 'none';
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════
+const hashId = location.hash.replace('#', '');
+switchRegion((REGIONS.find(r => r.id === hashId && r.ready) || region).id);
+
+})();
+</script>
+</body>
+</html>
